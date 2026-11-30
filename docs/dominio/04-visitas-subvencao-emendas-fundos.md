@@ -122,7 +122,7 @@ ETAPA 3: RELATÓRIO FINAL + PARECER CONCLUSIVO
 - Visitas finalizadas antes dessa regra não têm `finalized_at` e usam `updated_at` como aproximação. O "Finalizada em" dos cards de Instrumental de Visita também passou a usar `Visit.finalized_at`.
 - Outros não muda: o rodapé continua com a Data da Visita.
 
-**Só Subvenção — "B) Das Metas Estabelecidas" do Relatório de Visita é um campo único (CONFIRMADO pelo usuário em 2026-11-30)**: as partes Qualitativas e Quantitativas viraram um só texto (`item2_b_metas`). Em relatórios antigos, o texto de `item2_b_metas_quant` é anexado ao campo único na exibição e esvaziado no próximo salvamento. Emendas e Fundos continua com os dois campos. O campo único **começa vazio** em Subvenção (não herda mais as metas da OSC/plano de trabalho — pedido do usuário no mesmo dia); relatórios que já salvaram texto mantêm o que foi salvo.
+**Só Subvenção — "B) Das Metas Estabelecidas" do Relatório de Visita é um campo único (CONFIRMADO pelo usuário em 2026-11-30)**: as partes Qualitativas e Quantitativas viraram um só texto (`item2_b_metas`). Em relatórios antigos, o texto de `item2_b_metas_quant` é anexado ao campo único na exibição e esvaziado no próximo salvamento. Emendas e Fundos continua com os dois campos. O campo único vem pré-preenchido com as metas do plano de trabalho/OSC (chegou a ficar vazio por pedido do usuário no mesmo dia, mas ele pediu para reverter).
 
 ### A.5-B Estrutura de campos do Relatório Final e Parecer Conclusivo (Etapa 3) diverge entre Subvenção e Emendas e Fundos (CONFIRMADO pelo usuário em 2026-08-02)
 

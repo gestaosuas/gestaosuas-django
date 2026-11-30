@@ -1715,9 +1715,7 @@ class VisitReportView(VisitAccessMixin, DetailView):
             default_report = {
                 "objeto_relatorio": osc_objeto,
                 "item2_a_objetivos": osc_objetivos,
-                # Subvencao: "B) Das Metas Estabelecidas" comeca vazio (pedido
-                # do usuario 2026-11-30) - nao herda as metas da OSC/plano.
-                "item2_b_metas": "" if is_subvencao else osc_metas,
+                "item2_b_metas": osc_metas,
                 "item2_b_metas_quant": "",
                 "item2_c_atividades": osc_atividades,
                 "item3_resultados": "",

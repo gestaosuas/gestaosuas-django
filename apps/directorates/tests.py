@@ -2378,12 +2378,12 @@ class FinalizedDateFooterTests(DirectoratesTestBase):
         html = self.client.get(self._report_url(visit)).content.decode()
         self.assertIn('id="pt-item2-metas-quant"', html)
 
-    def test_subvencao_metas_starts_empty_without_osc_prefill(self):
+    def test_subvencao_metas_prefilled_from_osc(self):
         visit = self.make_visit(directorate=self.subvencao)
         visit.osc.metas = "Meta herdada da OSC"
         visit.osc.save()
         visit.status = "finalized"
         visit.save()
         html = self.client.get(self._report_url(visit)).content.decode()
-        self.assertNotIn("Meta herdada da OSC", html)
+        self.assertIn("Meta herdada da OSC", html)
         self.assertEqual(html.count('id="pt-item2-metas-qual"'), 1)
