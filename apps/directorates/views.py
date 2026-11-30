@@ -10,6 +10,7 @@ from django.views.generic import DetailView, ListView, CreateView, UpdateView, D
 from django.urls import reverse
 from django.http import JsonResponse, HttpResponseForbidden, Http404
 from django.template.loader import render_to_string
+from django.utils import timezone
 
 from apps.accounts.mixins import DirectorateAccessMixin, user_has_directorate_access
 import json
@@ -118,6 +119,35 @@ def get_user_display_name(user):
 
 def get_request_user_display_name(request):
     return get_user_display_name(request.user)
+
+
+MONTH_NAMES_PT = {
+    1: "janeiro", 2: "fevereiro", 3: "março", 4: "abril",
+    5: "maio", 6: "junho", 7: "julho", 8: "agosto",
+    9: "setembro", 10: "outubro", 11: "novembro", 12: "dezembro",
+}
+
+
+def format_uberlandia_date(value):
+    """'Uberlândia - MG, 27 de novembro de 2026' -- rodape de documentos finalizados."""
+    if not value:
+        return ""
+    if timezone.is_aware(value):
+        value = timezone.localtime(value)
+    return f"Uberlândia - MG, {value.day:02d} de {MONTH_NAMES_PT[value.month]} de {value.year}"
+
+
+def stamp_finalized_at(data, is_finalized, previous_stamp=None):
+    """Grava em `data` (JSON da visita) o momento da finalizacao -- so na
+    transicao rascunho -> finalizado; se ja havia um carimbo de uma
+    finalizacao anterior ainda valida (previous_stamp), ele e mantido: a data
+    e imutavel depois de finalizado (so muda se um admin reverter pra
+    rascunho -- o revert apaga o carimbo -- e finalizar de novo). Rascunho
+    nunca carrega a chave, nem se ela vier forjada no POST."""
+    data.pop("finalized_at", None)
+    if is_finalized:
+        data["finalized_at"] = previous_stamp or timezone.now().isoformat()
+    return data
 
 
 def build_registered_by_map(visits):
@@ -1685,7 +1715,9 @@ class VisitReportView(VisitAccessMixin, DetailView):
             default_report = {
                 "objeto_relatorio": osc_objeto,
                 "item2_a_objetivos": osc_objetivos,
-                "item2_b_metas": osc_metas,
+                # Subvencao: "B) Das Metas Estabelecidas" comeca vazio (pedido
+                # do usuario 2026-11-30) - nao herda as metas da OSC/plano.
+                "item2_b_metas": "" if is_subvencao else osc_metas,
                 "item2_b_metas_quant": "",
                 "item2_c_atividades": osc_atividades,
                 "item3_resultados": "",
@@ -1785,6 +1817,26 @@ class VisitReportView(VisitAccessMixin, DetailView):
             # Force automatically the previous visit's date for prefilling
             report_data["date"] = visit_date_str
 
+        if report_type == "parecer_tecnico" and is_subvencao:
+            # Subvencao: "B) Das metas estabelecidas" virou um campo so (antes
+            # Qualitativas + Quantitativas). Relatorios antigos com as duas
+            # partes preenchidas tem o texto quantitativo anexado ao campo
+            # unico -- ao salvar de novo, item2_b_metas_quant volta vazio.
+            metas_quant = (report_data.get("item2_b_metas_quant") or "").strip()
+            if metas_quant:
+                metas_qual = (report_data.get("item2_b_metas") or "").strip()
+                report_data["item2_b_metas"] = f"{metas_qual}\n\n{metas_quant}" if metas_qual else metas_quant
+                report_data["item2_b_metas_quant"] = ""
+
+        # Subvencao/Emendas: o Relatorio de Visita nao mostra mais "Data de
+        # Preenchimento" -- so "Uberlândia - MG, <data>" no rodape, com a data
+        # da finalizacao (imutavel), e so depois de finalizado.
+        uses_finalized_footer = report_type == "parecer_tecnico" and (is_subvencao or is_emendas)
+        context["show_fill_date"] = not uses_finalized_footer
+        context["report_finalized_date_label"] = (
+            format_uberlandia_date(self.object.parecer_tecnico_finalized_at) if uses_finalized_footer else ""
+        )
+
         context["is_emendas"] = is_emendas
         context["is_subvencao"] = is_subvencao
         context["report_data"] = report_data
@@ -1814,6 +1866,10 @@ class VisitReportView(VisitAccessMixin, DetailView):
                 for key in list(data.keys()):
                     if key.endswith("_nome") and isinstance(data[key], str):
                         data[key] = data[key].upper()
+                if report_type == "parecer_tecnico":
+                    previous = visit.parecer_tecnico if isinstance(visit.parecer_tecnico, dict) else {}
+                    previous_stamp = previous.get("finalized_at") if previous.get("status") == "finalized" else None
+                    stamp_finalized_at(data, data.get("status") == "finalized", previous_stamp)
             setattr(visit, report_type, data)
 
             # Bidirectional sync back to visit.atendimento
@@ -2090,6 +2146,7 @@ class VisitCreateView(DirectorateScopedMixin, TemplateView):
                 identificacao[key[14:-1]] = value
         identificacao["registered_by_name"] = get_request_user_display_name(request)
         identificacao["registered_by_username"] = request.user.get_username()
+        stamp_finalized_at(identificacao, visit.status == "finalized")
         if identificacao:
             visit.identificacao = identificacao
 
@@ -2189,6 +2246,12 @@ class VisitInstrumentalView(VisitAccessMixin, UpdateView):
         context["is_subvencao_visit"] = is_subvencao_directorate(self.object.directorate)
         context["is_emendas_visit"] = is_emendas_directorate(self.object.directorate)
         context["is_outros_visit"] = is_outros_directorate(self.object.directorate)
+        # Rodape "Uberlândia - MG, <data>" do documento finalizado: em
+        # Subvencao/Emendas e a data da finalizacao (imutavel); Outros continua
+        # com a Data da Visita (template cai no fallback quando vazio).
+        context["finalized_date_label"] = (
+            format_uberlandia_date(self.object.finalized_at) if context["is_subvencao_visit"] else ""
+        )
         if context["is_subvencao_visit"]:
             context["visit_osc_plans"] = WorkPlan.objects.filter(
                 osc_id=self.object.osc_id, directorate_id=self.object.directorate.pk
@@ -2216,6 +2279,8 @@ class VisitInstrumentalView(VisitAccessMixin, UpdateView):
         
         # Process Identificacao
         identificacao = self.object.identificacao or {}
+        was_finalized = self.object.status in ("finalized", "completed")
+        previous_finalized_at = identificacao.get("finalized_at") if was_finalized else None
         for key, value in data.items():
             if key.startswith("identificacao[") and key.endswith("]"):
                 inner_key = key[14:-1]
@@ -2282,6 +2347,10 @@ class VisitInstrumentalView(VisitAccessMixin, UpdateView):
         self.object.observacoes = data.get("observacoes", "")
         self.object.recomendacoes = data.get("recomendacoes", "")
         self.object.status = data.get("status") or "draft"
+        # Data do rodape "Uberlândia - MG, ..." do documento finalizado: momento
+        # da finalizacao, imutavel depois (ver stamp_finalized_at).
+        stamp_finalized_at(identificacao, self.object.status == "finalized", previous_finalized_at)
+        self.object.identificacao = identificacao
         if is_subvencao_directorate(self.object.directorate) and "work_plan" in data:
             self.object.work_plan = resolve_visit_work_plan(
                 self.object.directorate.pk, self.object.osc_id, data.get("work_plan")
@@ -2394,9 +2463,14 @@ class VisitRevertView(VisitScopedMixin, View):
     def post(self, request, pk):
         visit = self.get_scoped_object()
         visit.status = "draft"
+        # Revert apaga as datas de finalizacao -- a proxima finalizacao grava
+        # uma data nova (rascunho nunca carrega "finalized_at").
+        if isinstance(visit.identificacao, dict):
+            visit.identificacao.pop("finalized_at", None)
         parecer_tecnico = visit.parecer_tecnico
         if isinstance(parecer_tecnico, dict) and parecer_tecnico.get("status"):
             parecer_tecnico["status"] = "draft"
+            parecer_tecnico.pop("finalized_at", None)
             visit.parecer_tecnico = parecer_tecnico
         visit.save()
         next_url = request.POST.get("next") or request.GET.get("next")

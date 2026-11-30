@@ -371,7 +371,7 @@
                 {% endif %}
             </div>
             <div class="signature-doc-date">
-                Uberlândia - MG, {{ object.visit_date|date:"d" }} de {{ object.visit_date|date:"F" }} de {{ object.visit_date|date:"Y" }}
+                {% if finalized_date_label %}{{ finalized_date_label }}{% else %}Uberlândia - MG, {{ object.visit_date|date:"d" }} de {{ object.visit_date|date:"F" }} de {{ object.visit_date|date:"Y" }}{% endif %}
             </div>
         </footer>
     </article>

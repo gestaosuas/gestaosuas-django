@@ -263,7 +263,7 @@
                             <div class="visit-card-meta">
                                 <span class="visit-meta-row"><i data-lucide="calendar-plus"></i> Criada em {{ visit.created_at|date:"d/m/Y" }} · {{ visit.created_at|time:"H:i" }}</span>
                                 {% if visit.status == 'completed' or visit.status == 'finalized' %}
-                                <span class="visit-meta-row"><i data-lucide="calendar-check"></i> Finalizada em {{ visit.updated_at|date:"d/m/Y" }} · {{ visit.updated_at|time:"H:i" }}</span>
+                                <span class="visit-meta-row"><i data-lucide="calendar-check"></i> Finalizada em {{ visit.finalized_at|date:"d/m/Y" }} · {{ visit.finalized_at|time:"H:i" }}</span>
                                 {% endif %}
                                 {% if is_emendas %}
                                 <span class="visit-meta-row">

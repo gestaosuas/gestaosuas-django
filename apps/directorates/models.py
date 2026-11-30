@@ -1,4 +1,5 @@
 import uuid
+from datetime import datetime
 
 from django.conf import settings
 from django.db import models
@@ -190,6 +191,34 @@ class Visit(TimeStampedUUIDModel):
 
     def __str__(self) -> str:
         return f"{self.osc} - {self.visit_date}"
+
+    @staticmethod
+    def parse_finalized_at(data, fallback=None):
+        """Le a chave "finalized_at" (ISO, gravada pelo servidor no momento da
+        finalizacao) de um dos JSONs da visita. Visitas finalizadas antes de
+        2026-11 nao tem essa chave -- usa o fallback (updated_at)."""
+        raw = data.get("finalized_at") if isinstance(data, dict) else None
+        if raw:
+            try:
+                return datetime.fromisoformat(raw)
+            except (TypeError, ValueError):
+                pass
+        return fallback
+
+    @property
+    def finalized_at(self):
+        """Data/hora em que o Instrumental foi finalizado (None em rascunho)."""
+        if self.status not in ("finalized", "completed"):
+            return None
+        return self.parse_finalized_at(self.identificacao, fallback=self.updated_at)
+
+    @property
+    def parecer_tecnico_finalized_at(self):
+        """Data/hora em que o Relatorio de Visita (parecer_tecnico) foi finalizado."""
+        data = self.parecer_tecnico if isinstance(self.parecer_tecnico, dict) else {}
+        if data.get("status") != "finalized":
+            return None
+        return self.parse_finalized_at(data, fallback=self.updated_at)
 
 
 class FormDelegation(models.Model):

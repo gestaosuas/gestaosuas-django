@@ -2249,3 +2249,141 @@ class DirectorateListViewTests(TestCase):
         self.assertEqual(response.status_code, 200)
         seen = list(response.context["directorates"])
         self.assertEqual(seen, [directorate])
+
+
+class FinalizedDateFooterTests(DirectoratesTestBase):
+    """2026-11-30, pedido explícito do usuário (Subvenção e Emendas e Fundos):
+    - Instrumental de Visita: rodapé "Uberlândia - MG, <data>" do documento
+      finalizado passa a ser a data da FINALIZAÇÃO (não mais a Data da Visita),
+      imutável depois de finalizado.
+    - Relatório de Visita (parecer_tecnico): some "Data de Preenchimento";
+      rodapé "Uberlândia - MG, <data>" só depois de finalizado, com a data da
+      finalização.
+    - Só Subvenção: "B) Das metas estabelecidas" vira um campo único."""
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        directorates = list(Directorate.objects.order_by("name"))
+        cls.emendas = next((d for d in directorates if is_emendas_directorate(d)), None)
+        cls.subvencao = next(
+            (d for d in directorates if is_subvencao_directorate(d) and not is_emendas_directorate(d)),
+            None,
+        )
+
+    def setUp(self):
+        if not self.emendas or not self.subvencao:
+            self.skipTest("Diretorias 'Emendas e Fundos'/'Subvenção' não encontradas no banco de teste.")
+        self.admin = make_user(role="admin")
+        self.client.force_login(self.admin)
+
+    def _instrumental_url(self, visit):
+        return reverse("directorates:visit-instrumental", kwargs={"pk": visit.pk})
+
+    def _report_url(self, visit):
+        return reverse("directorates:visit-report", kwargs={"pk": visit.pk, "report_type": "parecer_tecnico"})
+
+    def _post_report(self, visit, data):
+        import json
+        return self.client.post(self._report_url(visit), {"data": json.dumps(data)})
+
+    def test_instrumental_finalize_stamps_date_and_keeps_it(self):
+        from apps.directorates.views import format_uberlandia_date
+        visit = self.make_visit(directorate=self.emendas)
+        visit.visit_date = date(2026, 1, 5)
+        visit.save()
+
+        self.client.post(self._instrumental_url(visit), {"status": "draft"})
+        visit.refresh_from_db()
+        self.assertNotIn("finalized_at", visit.identificacao or {})
+
+        self.client.post(self._instrumental_url(visit), {"status": "finalized"})
+        visit.refresh_from_db()
+        stamp = visit.identificacao.get("finalized_at")
+        self.assertTrue(stamp)
+
+        # Re-POST num visita ja finalizada nao troca a data
+        self.client.post(self._instrumental_url(visit), {"status": "finalized", "identificacao[finalized_at]": "2020-01-01T00:00:00+00:00"})
+        visit.refresh_from_db()
+        self.assertEqual(visit.identificacao["finalized_at"], stamp)
+
+        html = self.client.get(self._instrumental_url(visit)).content.decode()
+        self.assertIn(format_uberlandia_date(visit.finalized_at), html)
+        self.assertNotIn("Uberlândia - MG, 05 de", html)
+
+    def test_instrumental_pdf_shows_finalization_date(self):
+        import fitz
+        from apps.directorates.views import format_uberlandia_date
+        visit = self.make_visit(directorate=self.subvencao)
+        self.client.post(self._instrumental_url(visit), {"status": "finalized"})
+        visit.refresh_from_db()
+        response = self.client.get(self._instrumental_url(visit) + "?export=pdf")
+        self.assertEqual(response.status_code, 200)
+        pdf = fitz.open(stream=response.content, filetype="pdf")
+        text = "".join(page.get_text() for page in pdf)
+        pdf.close()
+        self.assertIn(format_uberlandia_date(visit.finalized_at), text)
+
+    def test_revert_clears_finalization_dates(self):
+        visit = self.make_visit(directorate=self.emendas)
+        visit.status = "finalized"
+        visit.identificacao = {"finalized_at": "2026-01-01T12:00:00+00:00"}
+        visit.parecer_tecnico = {"status": "finalized", "finalized_at": "2026-01-02T12:00:00+00:00"}
+        visit.save()
+        self.client.post(reverse("directorates:visit-revert", kwargs={"pk": visit.pk}))
+        visit.refresh_from_db()
+        self.assertNotIn("finalized_at", visit.identificacao)
+        self.assertNotIn("finalized_at", visit.parecer_tecnico)
+
+    def test_report_hides_fill_date_and_shows_footer_only_when_finalized(self):
+        from apps.directorates.views import format_uberlandia_date
+        for directorate in (self.subvencao, self.emendas):
+            visit = self.make_visit(directorate=directorate)
+            visit.status = "finalized"
+            visit.save()
+
+            self._post_report(visit, {"status": "draft", "finalized_at": "2020-01-01T00:00:00+00:00"})
+            visit.refresh_from_db()
+            self.assertNotIn("finalized_at", visit.parecer_tecnico)
+            html = self.client.get(self._report_url(visit)).content.decode()
+            self.assertNotIn("Data de Preenchimento", html)
+            self.assertNotIn("Uberlândia - MG,", html)
+
+            self._post_report(visit, {"status": "finalized"})
+            visit.refresh_from_db()
+            stamp = visit.parecer_tecnico["finalized_at"]
+            self._post_report(visit, {"status": "finalized"})
+            visit.refresh_from_db()
+            self.assertEqual(visit.parecer_tecnico["finalized_at"], stamp)
+
+            label = format_uberlandia_date(visit.parecer_tecnico_finalized_at)
+            html = self.client.get(self._report_url(visit)).content.decode()
+            self.assertIn(label, html)
+            self.assertNotIn("Data de Preenchimento", html)
+
+    def test_subvencao_metas_single_field_merges_legacy_quant(self):
+        visit = self.make_visit(directorate=self.subvencao)
+        visit.status = "finalized"
+        visit.parecer_tecnico = {"status": "draft", "item2_b_metas": "Meta qual", "item2_b_metas_quant": "Meta quant"}
+        visit.save()
+        html = self.client.get(self._report_url(visit)).content.decode()
+        self.assertNotIn('id="pt-item2-metas-quant"', html)
+        self.assertIn("Meta qual\n\nMeta quant", html)
+
+    def test_emendas_metas_keeps_two_fields(self):
+        visit = self.make_visit(directorate=self.emendas)
+        visit.status = "finalized"
+        visit.parecer_tecnico = {"status": "draft", "item2_b_metas": "Meta qual", "item2_b_metas_quant": "Meta quant"}
+        visit.save()
+        html = self.client.get(self._report_url(visit)).content.decode()
+        self.assertIn('id="pt-item2-metas-quant"', html)
+
+    def test_subvencao_metas_starts_empty_without_osc_prefill(self):
+        visit = self.make_visit(directorate=self.subvencao)
+        visit.osc.metas = "Meta herdada da OSC"
+        visit.osc.save()
+        visit.status = "finalized"
+        visit.save()
+        html = self.client.get(self._report_url(visit)).content.decode()
+        self.assertNotIn("Meta herdada da OSC", html)
+        self.assertEqual(html.count('id="pt-item2-metas-qual"'), 1)

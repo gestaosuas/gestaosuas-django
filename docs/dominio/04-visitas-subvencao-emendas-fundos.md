@@ -115,6 +115,15 @@ ETAPA 3: RELATÓRIO FINAL + PARECER CONCLUSIVO
 | Relatório Final | `relatorio_final` (JSONB) |
 | Parecer Conclusivo | `parecer_conclusivo` (JSONB) |
 
+**Data de finalização no rodapé — Etapas 1 e 2, Subvenção e Emendas e Fundos (CONFIRMADO pelo usuário em 2026-11-30)**:
+- **Etapa 1 (Nova Visita)**: o rodapé "Uberlândia - MG, DD de mês de AAAA" do documento finalizado (HTML e PDF) mostra a **data da finalização**, não a "Data da Visita". Fica **imutável** depois de finalizado. Gravada pelo servidor em `identificacao.finalized_at` (ISO) na transição rascunho → finalizado.
+- **Etapa 2 (Relatório de Visita)**: não tem mais "Data de Preenchimento". O rodapé "Uberlândia - MG, DD de mês de AAAA" só aparece **depois de finalizado**, com a data da finalização (imutável). Gravada em `parecer_tecnico.finalized_at`.
+- Revert (admin, `VisitRevertView`) apaga os dois `finalized_at`; a próxima finalização grava uma data nova.
+- Visitas finalizadas antes dessa regra não têm `finalized_at` e usam `updated_at` como aproximação. O "Finalizada em" dos cards de Instrumental de Visita também passou a usar `Visit.finalized_at`.
+- Outros não muda: o rodapé continua com a Data da Visita.
+
+**Só Subvenção — "B) Das Metas Estabelecidas" do Relatório de Visita é um campo único (CONFIRMADO pelo usuário em 2026-11-30)**: as partes Qualitativas e Quantitativas viraram um só texto (`item2_b_metas`). Em relatórios antigos, o texto de `item2_b_metas_quant` é anexado ao campo único na exibição e esvaziado no próximo salvamento. Emendas e Fundos continua com os dois campos. O campo único **começa vazio** em Subvenção (não herda mais as metas da OSC/plano de trabalho — pedido do usuário no mesmo dia); relatórios que já salvaram texto mantêm o que foi salvo.
+
 ### A.5-B Estrutura de campos do Relatório Final e Parecer Conclusivo (Etapa 3) diverge entre Subvenção e Emendas e Fundos (CONFIRMADO pelo usuário em 2026-08-02)
 
 **Regra confirmada**: os formulários de Relatório Final (`relatorio_final`) e Parecer Conclusivo (`parecer_conclusivo`) usam o mesmo template compartilhado (`report_form.html`, `VisitReportView`) para todas as diretorias do módulo, mas a **estrutura de campos diverge** entre Subvenção e Emendas e Fundos — confirmado comparando com o código-fonte atual do app Next.js legado (`Documents/Gestaosuas`), que já refletia essa mudança feita na produção original antes da migração para Django:
@@ -551,3 +560,4 @@ E a visita é válida e funcional
 | 2026-10-14 | Confirmado (sem bug): visita criada/finalizada em Outros nunca aparece nas listagens de Subvenção/Emendas e Fundos | Pedido de confirmação do usuário. `VisitListView`/`MonitoringReportListView`/`MonitoramentoHomeView` já filtram por `directorate_id` exato da URL, nunca por categoria — testado ao vivo, nenhuma mudança necessária |
 | 2026-10-14 | Bug real corrigido: fotos da visita não apareciam no PDF do botão "Imprimir" (Subvenção/Emendas/Outros) | Reportado pelo usuário em produção. Duas causas: `_load_image_reader()` não resolvia URLs `core:protected-media` (fallback local do upload quando o Supabase Storage não está configurado — caso provável da produção) e `photo_grid()` usava `KeepTogether` como célula de `Table`, cujo sentinela de altura "infinita" derrubava o PDF inteiro com `LayoutError` assim que uma foto carregava com sucesso |
 | 2026-10-14 | Bug real corrigido: fotos apareciam de cabeça para baixo/de lado no PDF, mesmo dia | Reportado pelo usuário assim que o bug acima foi corrigido. ReportLab lê os pixels crus da foto e ignora a tag `Orientation` do EXIF que o celular grava em vez de já rotacionar a imagem. Corrigido com `_fix_image_orientation()` (`PIL.ImageOps.exif_transpose()`) em `_load_image_reader()` |
+| 2026-11-30 | A.5: data de finalização (imutável) no rodapé da Etapa 1 e da Etapa 2 (sem mais "Data de Preenchimento") em Subvenção/Emendas e Fundos; "B) Das Metas Estabelecidas" do Relatório de Visita vira campo único só em Subvenção | Pedido explícito do usuário. Antes o rodapé do documento finalizado da Etapa 1 usava a Data da Visita, e a Etapa 2 mostrava uma "Data de Preenchimento" (data da visita anterior da mesma OSC) |

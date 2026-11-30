@@ -267,6 +267,9 @@ def render_visit_document_pdf(context):
         signatures.append({"label": "Técnico de Monitoramento", "name": assinaturas.get("tecnico2_nome") or "Técnico Responsável 2", "image": assinaturas.get("tecnico2")})
     if assinaturas.get("responsavel"):
         signatures.append({"label": "Representante da Instituição", "name": assinaturas.get("responsavel_nome") or "Representante da OSC", "image": assinaturas.get("responsavel")})
+    if context.get("finalized_date_label"):
+        story.append(Spacer(1, 6))
+        story.append(Paragraph(context["finalized_date_label"], styles["date_right"]))
     if signatures:
         story.append(pdfmod.signature_block(signatures, styles))
 
@@ -485,8 +488,15 @@ def render_visit_report_pdf(context):
 
         item2_blocks = pdfmod.glue_headings([
             Paragraph("A) Dos Objetivos", styles["h3"]), Paragraph(report_data.get("item2_a_objetivos") or "Não informado.", styles["body"]),
-            Paragraph("B) Das Metas Estabelecidas — Qualitativas", styles["h3"]), Paragraph(report_data.get("item2_b_metas") or "Não informado.", styles["body"]),
-            Paragraph("Quantitativas", styles["h3"]), Paragraph(report_data.get("item2_b_metas_quant") or "Não informado.", styles["body"]),
+            *(
+                # Subvencao: metas qualitativas + quantitativas num campo so
+                [Paragraph("B) Das Metas Estabelecidas", styles["h3"]), Paragraph(report_data.get("item2_b_metas") or "Não informado.", styles["body"])]
+                if is_subvencao else
+                [
+                    Paragraph("B) Das Metas Estabelecidas — Qualitativas", styles["h3"]), Paragraph(report_data.get("item2_b_metas") or "Não informado.", styles["body"]),
+                    Paragraph("Quantitativas", styles["h3"]), Paragraph(report_data.get("item2_b_metas_quant") or "Não informado.", styles["body"]),
+                ]
+            ),
             Paragraph("C) Das Atividades", styles["h3"]), Paragraph(report_data.get("item2_c_atividades") or "Não informado.", styles["body"]),
         ], styles)
         story.extend(pdfmod.heading_with_body(
@@ -520,6 +530,10 @@ def render_visit_report_pdf(context):
         narrativa = _cumprimento_narrativa(report_data, osc.name, is_subvencao, is_emendas)
         titulo5 = "5. Cumprimento do Objeto" + ("" if is_emendas else " até a Presente Data")
         story.extend(pdfmod.heading_with_body(Paragraph(titulo5, styles["h2"]), Paragraph(narrativa, styles["body"])))
+
+        if context.get("report_finalized_date_label"):
+            story.append(Spacer(1, 6))
+            story.append(Paragraph(context["report_finalized_date_label"], styles["date_right"]))
 
         signatures = _signature_pair(
             report_data.get("assinaturas") or {}, "tecnico1", "tecnico1_nome", "Técnico Responsável",

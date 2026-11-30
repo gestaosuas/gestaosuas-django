@@ -67,14 +67,16 @@
 
         <!-- Meta Information Block -->
         <div style="background: #f8fafc; border-radius: 16px; border: 1px solid #e2e8f0; padding: 20px; margin-bottom: 35px; display: grid; grid-template-columns: 1fr; gap: 12px;">
-            <div style="display: flex; border-bottom: 1px dashed #e2e8f0; padding-bottom: 8px;">
+            <div style="display: flex;{% if show_fill_date %} border-bottom: 1px dashed #e2e8f0; padding-bottom: 8px;{% endif %}">
                 <span style="font-size: 11px; font-weight: 800; color: #475569; text-transform: uppercase; width: 180px; shrink-0;">OSC:</span>
                 <span style="font-size: 13px; font-weight: 700; color: #0f172a;" id="osc-name-label">{{ visit.osc.name }}</span>
             </div>
+            {% if show_fill_date %}
             <div style="display: flex;">
                 <span style="font-size: 11px; font-weight: 800; color: #475569; text-transform: uppercase; width: 180px; shrink-0;">Data de Preenchimento:</span>
                 <span style="font-size: 13px; font-weight: 700; color: #0f172a;">{{ report_data.date|default:'' }}</span>
             </div>
+            {% endif %}
         </div>
 
         <!-- Interactive Form -->
@@ -459,6 +461,13 @@
 
                             <div style="border: 1px solid #e2e8f0; border-radius: 14px; padding: 16px; background: #ffffff;">
                                 <h4 style="font-size: 11px; font-weight: 800; color: #1e3a8a; text-transform: uppercase; margin: 0 0 8px 0; border-left: 3px solid #1e3a8a; padding-left: 8px;">B) - Das Metas Estabelecidas</h4>
+                                {% if is_subvencao %}
+                                {% if report_data.status != 'finalized' %}
+                                    <textarea id="pt-item2-metas-qual" style="width: 100%; min-height: 120px; border-radius: 10px; border: 1.5px solid #cbd5e1; padding: 12px; font-size: 12.5px; line-height: 1.6; font-family: inherit; font-weight: 600; resize: vertical;">{{ report_data.item2_b_metas }}</textarea>
+                                {% else %}
+                                    <div style="font-size: 12.5px; color: #334155; line-height: 1.6; font-weight: 600; text-align: justify; white-space: pre-wrap;">{{ report_data.item2_b_metas }}</div>
+                                {% endif %}
+                                {% else %}
                                 <p style="font-size: 10.5px; font-weight: 800; color: #475569; text-transform: uppercase; margin: 0 0 6px 0;">Qualitativas</p>
                                 {% if report_data.status != 'finalized' %}
                                     <textarea id="pt-item2-metas-qual" style="width: 100%; min-height: 80px; border-radius: 10px; border: 1.5px solid #cbd5e1; padding: 12px; font-size: 12.5px; line-height: 1.6; font-family: inherit; font-weight: 600; resize: vertical; margin-bottom: 12px;">{{ report_data.item2_b_metas }}</textarea>
@@ -470,6 +479,7 @@
                                     <textarea id="pt-item2-metas-quant" style="width: 100%; min-height: 60px; border-radius: 10px; border: 1.5px solid #cbd5e1; padding: 12px; font-size: 12.5px; line-height: 1.6; font-family: inherit; font-weight: 600; resize: vertical;">{{ report_data.item2_b_metas_quant }}</textarea>
                                 {% else %}
                                     <div style="font-size: 12.5px; color: #334155; line-height: 1.6; font-weight: 600; text-align: justify; white-space: pre-wrap;">{{ report_data.item2_b_metas_quant }}</div>
+                                {% endif %}
                                 {% endif %}
                             </div>
 
@@ -812,6 +822,9 @@
                             </div>
 
                         </div>
+                        {% if report_finalized_date_label %}
+                        <p style="text-align: right; font-size: 13px; font-weight: 700; color: #0f172a; margin: 28px 0 0 0;">{{ report_finalized_date_label }}</p>
+                        {% endif %}
                     </section>
                 {% endif %}
             </div>

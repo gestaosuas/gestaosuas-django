@@ -111,7 +111,7 @@
                     {% if visit.status == 'completed' or visit.status == 'finalized' %}
                     <div style="display: flex; align-items: center; gap: 8px; margin-top: 3px;">
                         <i data-lucide="calendar-check" style="width: 12px; color: #94a3b8; flex-shrink:0;"></i>
-                        <span class="visit-date-text">Finalizada em {{ visit.updated_at|date:"d/m/Y" }} · {{ visit.updated_at|time:"H:i" }}</span>
+                        <span class="visit-date-text">Finalizada em {{ visit.finalized_at|date:"d/m/Y" }} · {{ visit.finalized_at|time:"H:i" }}</span>
                     </div>
                     {% endif %}
                     <div class="registered-by-pill">
