@@ -1,6 +1,6 @@
 ---
 name: vps-deploy
-description: Deploy Gestaosuas-django to the production VPS (Tailscale, 100.76.30.36) via SSH and verify it landed correctly. Use whenever asked to "atualizar a vps", "dar deploy", or ship committed changes to production.
+description: Deploy Gestaosuas-django to the production VPS (Tailscale, 100.83.187.43) via SSH and verify it landed correctly. Use whenever asked to "atualizar a vps", "dar deploy", or ship committed changes to production.
 ---
 
 # Deploy para a VPS de produção (Gestaosuas-django)
@@ -13,7 +13,7 @@ Só faça deploy depois que o código já estiver commitado **e** `git push`ado 
 
 ## Passo 1 — Credenciais SSH
 
-`VPS_SSH_USER`/`VPS_SSH_PASSWORD` ficam em `.env.local` (raiz do repo, gitignored). **A senha salva ali fica desatualizada com frequência** (já aconteceu pelo menos 2x) — antes de assumir que vai funcionar, ou já tente com uma senha recém-confirmada pelo usuário na mesma sessão, ou teste uma vez e trate falha de autenticação como esperado, não como bug.
+`VPS_SSH_USER` fica em `.env.local` (raiz do repo, gitignored). **A senha SSH nunca é salva em arquivo nenhum** (pedido explícito do usuário, reforçado em 2026-12-04): sempre peça a senha ao usuário a cada sessão e passe só via variável de ambiente (`VPS_SSH_PASSWORD`) pro script. O IP Tailscale da VPS muda se o ZimaOS for relogado no Tailscale (mudou de `100.76.30.36` para `100.83.187.43` em 2026-12-04) — se o host não responder, confira `tailscale status` antes de assumir que a máquina caiu.
 
 Se a autenticação falhar: **não fique retentando** (risco de acionar fail2ban na VPS). Pare e pergunte ao usuário a senha atual, oferecendo como opção recomendada a última senha confirmada verbalmente na sessão (se houver uma).
 
@@ -27,7 +27,7 @@ Sempre escreva a saída remota **num arquivo**, nunca em `print()` direto:
 import os
 import paramiko
 
-HOST = "100.76.30.36"
+HOST = "100.83.187.43"
 USER = os.environ["VPS_SSH_USER"]
 PASSWORD = os.environ["VPS_SSH_PASSWORD"]
 
