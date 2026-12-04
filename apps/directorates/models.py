@@ -118,6 +118,13 @@ class Osc(models.Model):
     # OSC que habilita o PSE carrega este valor pra edição, e ao salvar
     # (rascunho ou finalizada) grava de volta aqui. Ver CLAUDE.md 2026-08-16.
     pse_quantitativos = models.JSONField(default=dict, blank=True)
+    # Subvencao (nao Emendas e Fundos): Relatorio Final e Parecer Conclusivo
+    # sao um documento unico por OSC (2026-12-04), nao por visita - antes
+    # ficavam em visits.relatorio_final/parecer_conclusivo e "sumiam" do card
+    # da OSC quando outra visita mais recente era finalizada. As colunas da
+    # visita continuam no banco, intactas, como copia do dado antigo.
+    relatorio_final = models.JSONField(null=True, blank=True)
+    parecer_conclusivo = models.JSONField(null=True, blank=True)
 
     class Meta:
         db_table = "oscs"

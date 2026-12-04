@@ -223,3 +223,41 @@ UPDATE activity_logs SET read_at = created_at WHERE read_at IS NULL AND created_
 -- meses), acumulada por OSC em vez de reiniciar a cada visita.
 -- ============================================================================
 ALTER TABLE oscs ADD COLUMN IF NOT EXISTS pse_quantitativos jsonb DEFAULT '{}'::jsonb;
+
+-- ============================================================================
+-- oscs — Relatorio Final e Parecer Conclusivo por OSC (Subvencao) (2026-12-04)
+-- Em Subvencao (nao Emendas e Fundos) os dois relatorios passam a ser um
+-- documento unico da OSC. Antes ficavam por visita (visits.relatorio_final /
+-- visits.parecer_conclusivo) e o card "1 por OSC" mostrava so a visita mais
+-- recente, escondendo relatorios feitos em visitas anteriores.
+-- Copia unica do dado existente: pra cada OSC, a visita com o relatorio
+-- finalizado (ou, sem finalizado, o rascunho) atualizado por ultimo.
+-- So preenche OSC com coluna NULL (nunca sobrescreve) e NUNCA altera/apaga
+-- as colunas de visits - o dado original continua la.
+-- ============================================================================
+ALTER TABLE oscs ADD COLUMN IF NOT EXISTS relatorio_final jsonb;
+ALTER TABLE oscs ADD COLUMN IF NOT EXISTS parecer_conclusivo jsonb;
+
+UPDATE oscs o SET relatorio_final = src.data
+FROM (
+    SELECT DISTINCT ON (v.osc_id) v.osc_id, v.relatorio_final AS data
+    FROM visits v
+    JOIN directorates d ON d.id = v.directorate_id
+    WHERE d.name ILIKE '%subven%'
+      AND jsonb_typeof(v.relatorio_final) = 'object'
+      AND v.relatorio_final ? 'status'
+    ORDER BY v.osc_id, (v.relatorio_final->>'status' = 'finalized') DESC, v.updated_at DESC
+) src
+WHERE o.id = src.osc_id AND o.relatorio_final IS NULL;
+
+UPDATE oscs o SET parecer_conclusivo = src.data
+FROM (
+    SELECT DISTINCT ON (v.osc_id) v.osc_id, v.parecer_conclusivo AS data
+    FROM visits v
+    JOIN directorates d ON d.id = v.directorate_id
+    WHERE d.name ILIKE '%subven%'
+      AND jsonb_typeof(v.parecer_conclusivo) = 'object'
+      AND v.parecer_conclusivo ? 'status'
+    ORDER BY v.osc_id, (v.parecer_conclusivo->>'status' = 'finalized') DESC, v.updated_at DESC
+) src
+WHERE o.id = src.osc_id AND o.parecer_conclusivo IS NULL;

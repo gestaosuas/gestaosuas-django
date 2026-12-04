@@ -203,3 +203,4 @@ Diretorias como "Subvenção", "Emendas e Fundos" usam `form_definition` para cr
 | 2026-07-21 | Tabelas de dados compactadas | `.table-monitoring` reduzido: padding 20→10px, fonte 10→9px(header)/14→13px(células), espaçamento 16→6px |
 | 2026-07-21 | Células vazias mostram "0" | 9 templates de "Ver Dados" alterados: branco → `0` |
 | 2026-07-24 | Corrigido typo `CreaIdosoReport`/`CreaspcdReport` → `CreasIdosoReport`/`CreasPcdReport` na seção 2.4 | Nomes de model errados, achado durante verificação geral de alinhamento entre `.md`s |
+| 2026-12-04 | `oscs` ganhou `relatorio_final jsonb` e `parecer_conclusivo jsonb` (nullable) | Em Subvenção o Relatório Final/Parecer Conclusivo passou a ser da OSC, não da visita. `scripts/pending_alters.sql` cria as colunas e copia uma vez o dado das visitas (só preenche onde está NULL; `visits.relatorio_final`/`parecer_conclusivo` não são alterados) |

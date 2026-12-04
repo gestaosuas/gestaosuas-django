@@ -651,6 +651,19 @@ Pedido explícito do usuário. Regra completa em `docs/dominio/04-visitas-subven
 
 ---
 
+## Relatório Final e Parecer Conclusivo por OSC — só Subvenção (2026-12-04)
+
+Bug real em produção (relato da Helen): Relatórios Finais "sumiam". Causa: em Subvenção o card de "Relatórios e Pareceres" é 1 por OSC, usando a visita finalizada mais recente (2026-09-02), mas os relatórios eram salvos por visita. Quando outra visita da mesma OSC era finalizada, o card passava a apontar pra ela (relatório vazio). Nada tinha sido apagado.
+
+Usuário escolheu mover os dois relatórios para a OSC (regra em `docs/dominio/04-visitas-subvencao-emendas-fundos.md`):
+- Colunas novas `oscs.relatorio_final`/`oscs.parecer_conclusivo` (jsonb, nullable) em `scripts/pending_alters.sql`, que também copia uma vez o dado das visitas (finalizado primeiro, depois rascunho mais recente; só onde a coluna da OSC está NULL). `visits.relatorio_final`/`parecer_conclusivo` nunca são alterados nem apagados — ficam como cópia do dado antigo.
+- Helpers em `apps/directorates/views.py`: `uses_osc_level_reports()`, `get_report_owner()` (OSC ou visita), `get_visit_report_data()`, `count_finalized_reports()` (conta cada relatório uma vez) e `annotate_final_report_status()` (`visit.rf_status`/`pc_status` usados nos cards de `report_list.html`/`_tab_content.html`).
+- `VisitReportView` (leitura, gravação, prefill do Parecer Conclusivo) e `RevertReportView` gravam na OSC em Subvenção. O PSE do Relatório de Visita só é sincronizado no Relatório Final da OSC enquanto ele não estiver finalizado.
+- Emendas e Fundos não muda (1 relatório por visita).
+- Testes: `apps/directorates/tests.py::OscLevelFinalReportsTests`; helper `set_visit_report()` nos testes grava no lugar certo.
+
+---
+
 ## Débito Técnico Conhecido
 
 | # | Problema | Impacto | Prioridade |

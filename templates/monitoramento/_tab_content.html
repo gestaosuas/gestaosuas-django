@@ -609,13 +609,13 @@
                             {% endif %}
                         </div>
                         <div class="report-card-actions">
-                            <a href="{% url 'directorates:visit-report' visit.pk 'relatorio_final' %}" class="report-action-btn {% if visit.relatorio_final.status == 'finalized' %}btn-green{% elif visit.relatorio_final.status == 'draft' %}btn-amber{% else %}btn-neutral{% endif %}">
+                            <a href="{% url 'directorates:visit-report' visit.pk 'relatorio_final' %}" class="report-action-btn {% if visit.rf_status == 'finalized' %}btn-green{% elif visit.rf_status == 'draft' %}btn-amber{% else %}btn-neutral{% endif %}">
                                 <i data-lucide="file-check"></i> Relatório Final
-                                {% if visit.relatorio_final.status == 'finalized' %}<span class="btn-badge">✓</span>{% elif visit.relatorio_final.status == 'draft' %}<span class="btn-badge-draft">Rascunho</span>{% endif %}
+                                {% if visit.rf_status == 'finalized' %}<span class="btn-badge">✓</span>{% elif visit.rf_status == 'draft' %}<span class="btn-badge-draft">Rascunho</span>{% endif %}
                             </a>
-                            <a href="{% url 'directorates:visit-report' visit.pk 'parecer_conclusivo' %}" class="report-action-btn {% if visit.parecer_conclusivo.status == 'finalized' %}btn-green{% elif visit.parecer_conclusivo.status == 'draft' %}btn-amber{% else %}btn-neutral{% endif %}">
+                            <a href="{% url 'directorates:visit-report' visit.pk 'parecer_conclusivo' %}" class="report-action-btn {% if visit.pc_status == 'finalized' %}btn-green{% elif visit.pc_status == 'draft' %}btn-amber{% else %}btn-neutral{% endif %}">
                                 <i data-lucide="check-circle-2"></i> Parecer Conclusivo
-                                {% if visit.parecer_conclusivo.status == 'finalized' %}<span class="btn-badge">✓</span>{% elif visit.parecer_conclusivo.status == 'draft' %}<span class="btn-badge-draft">Rascunho</span>{% endif %}
+                                {% if visit.pc_status == 'finalized' %}<span class="btn-badge">✓</span>{% elif visit.pc_status == 'draft' %}<span class="btn-badge-draft">Rascunho</span>{% endif %}
                             </a>
                             {% if not is_subvencao_reports %}
                             <a href="{% url 'directorates:visit-instrumental' visit.pk %}" class="report-action-btn btn-slate-light">
@@ -623,12 +623,12 @@
                             </a>
                             {% endif %}
                             {% if is_admin_user %}
-                            {% if visit.relatorio_final.status == 'finalized' %}
+                            {% if visit.rf_status == 'finalized' %}
                             <button type="button" class="report-action-btn btn-revert" onclick="revertSingleReport('{{ visit.pk }}', 'relatorio_final', 'Relatório Final', this)">
                                 <i data-lucide="rotate-ccw"></i> Reverter Relatório Final
                             </button>
                             {% endif %}
-                            {% if visit.parecer_conclusivo.status == 'finalized' %}
+                            {% if visit.pc_status == 'finalized' %}
                             <button type="button" class="report-action-btn btn-revert" onclick="revertSingleReport('{{ visit.pk }}', 'parecer_conclusivo', 'Parecer Conclusivo', this)">
                                 <i data-lucide="rotate-ccw"></i> Reverter Parecer Conclusivo
                             </button>

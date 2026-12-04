@@ -20,7 +20,9 @@ from apps.directorates.forms import OscForm
 from apps.directorates.views import (
     build_delegation_map,
     build_registered_by_directorate_map,
+    annotate_final_report_status,
     build_registered_by_map,
+    count_finalized_reports,
     get_admin_user_ids,
     get_monitoramento_theme,
     is_emendas_directorate,
@@ -141,7 +143,7 @@ class MonitoramentoHomeView(MonitoramentoBaseMixin, DetailView):
         else:
             visits_qs = directorate.visits.filter(visit_date__year=curr_year)
 
-        stats_visits = list(visits_qs)
+        stats_visits = list(visits_qs.select_related("osc"))
         dashboard_visits_qs = visits_qs.select_related("osc", "directorate", "work_plan").order_by("-visit_date", "-created_at")
         if not is_admin:
             if profile and profile.role == "diretor":
@@ -206,6 +208,7 @@ class MonitoramentoHomeView(MonitoramentoBaseMixin, DetailView):
                 dashboard_report_visits.append(visit)
         else:
             dashboard_report_visits = all_visits
+        annotate_final_report_status(dashboard_report_visits, directorate)
         context["dashboard_report_visits"] = dashboard_report_visits
 
         _total_visits = len(stats_visits)
@@ -234,8 +237,10 @@ class MonitoramentoHomeView(MonitoramentoBaseMixin, DetailView):
         # (bimestre/ano selecionados) dos demais cards da tela inicial.
         context["visits_donut_data_json"] = json.dumps([_finalized_visits, _draft_visits])
 
-        _report_finalized = len([v for v in stats_visits if (v.relatorio_final or {}).get("status") == "finalized"])
-        _report_draft = max(_total_visits - _report_finalized, 0)
+        # Conta cada Relatorio Final uma vez - em Subvencao ele e da OSC,
+        # compartilhado pelas visitas dela (2026-12-04).
+        _report_finalized, _report_total = count_finalized_reports(stats_visits, "relatorio_final", directorate)
+        _report_draft = max(_report_total - _report_finalized, 0)
         context["reports_bar_data_json"] = json.dumps([_report_finalized, _report_draft])
 
         # Theme detection

@@ -546,6 +546,52 @@ def is_emendas_directorate(directorate):
     return "emenda" in ascii_name or "fundo" in ascii_name
 
 
+OSC_LEVEL_REPORT_TYPES = ("relatorio_final", "parecer_conclusivo")
+
+
+def uses_osc_level_reports(directorate):
+    """Subvencao (nao Emendas e Fundos): Relatorio Final e Parecer Conclusivo
+    sao um documento unico por OSC (Osc.relatorio_final/parecer_conclusivo),
+    nao por visita - qualquer visita da OSC abre o mesmo relatorio
+    (2026-12-04). Emendas e Fundos continua 1 relatorio por visita."""
+    return is_subvencao_directorate(directorate) and not is_emendas_directorate(directorate)
+
+
+def get_report_owner(visit, report_type, directorate=None):
+    """Objeto que guarda `report_type` desta visita: a OSC (Subvencao,
+    Relatorio Final/Parecer Conclusivo) ou a propria visita."""
+    if report_type in OSC_LEVEL_REPORT_TYPES and uses_osc_level_reports(directorate or visit.directorate):
+        return visit.osc
+    return visit
+
+
+def get_visit_report_data(visit, report_type, directorate=None):
+    data = getattr(get_report_owner(visit, report_type, directorate), report_type, None)
+    return data if isinstance(data, dict) else {}
+
+
+def count_finalized_reports(visits, report_type, directorate=None):
+    """(finalizados, total) contando cada relatorio uma vez so - em Subvencao
+    varias visitas da mesma OSC compartilham o mesmo Relatorio Final."""
+    owners = {}
+    for visit in visits:
+        owner = get_report_owner(visit, report_type, directorate)
+        owners[(type(owner).__name__, owner.pk)] = owner
+    finalized = sum(
+        1 for owner in owners.values()
+        if (getattr(owner, report_type, None) or {}).get("status") == "finalized"
+    )
+    return finalized, len(owners)
+
+
+def annotate_final_report_status(visits, directorate=None):
+    """`visit.rf_status`/`visit.pc_status` pros cards de Relatorios e Pareceres
+    (lidos da OSC em Subvencao, da visita nas demais)."""
+    for visit in visits:
+        visit.rf_status = get_visit_report_data(visit, "relatorio_final", directorate).get("status")
+        visit.pc_status = get_visit_report_data(visit, "parecer_conclusivo", directorate).get("status")
+
+
 def is_outros_directorate(directorate):
     """"Outros" usa o mesmo modulo de OSC/Visita que Subvencao/Emendas e Fundos,
     mas com instrumental de visita simplificado (sem Plano de Trabalho, Forma de
@@ -945,7 +991,7 @@ class DirectorateDetailView(DirectorateScopedMixin, DetailView):
                     visit_date__year=curr_year,
                     visit_date__month__gte=b_start_month,
                     visit_date__month__lte=b_end_month
-                )
+                ).select_related("osc")
                 
                 # Filter by status if needed, but for stats we need all in bimester
                 all_visits = list(visits)
@@ -956,8 +1002,8 @@ class DirectorateDetailView(DirectorateScopedMixin, DetailView):
                     "finalizedVisits": len([v for v in all_visits if v.status in ['completed', 'finalized']]),
                     "draftReports": len([v for v in all_visits if v.parecer_tecnico and v.parecer_tecnico.get('status') == 'draft']),
                     "finalizedReports": len([v for v in all_visits if v.parecer_tecnico and v.parecer_tecnico.get('status') == 'finalized']),
-                    "finalizedFinalReports": len([v for v in all_visits if v.relatorio_final and v.relatorio_final.get('status') == 'finalized']),
-                    "finalizedConclusiveOpinions": len([v for v in all_visits if v.parecer_conclusivo and v.parecer_conclusivo.get('status') == 'finalized'])
+                    "finalizedFinalReports": count_finalized_reports(all_visits, "relatorio_final", directorate)[0],
+                    "finalizedConclusiveOpinions": count_finalized_reports(all_visits, "parecer_conclusivo", directorate)[0],
                 }
                 context["subvencao_stats"] = stats
                 context["all_visits_data"] = all_visits
@@ -1454,6 +1500,7 @@ class MonitoringReportListView(DirectorateScopedMixin, ListView):
                 grouped_visits.append(visit)
             visits = grouped_visits
             context["visits"] = visits
+        annotate_final_report_status(visits, directorate)
         delegation_map = build_delegation_map(visits)
         for visit in visits:
             visit.delegated_user_ids_str = ",".join(str(uid) for uid in delegation_map.get(visit.pk, []))
@@ -1500,7 +1547,9 @@ class VisitReportView(VisitAccessMixin, DetailView):
         now = datetime.now()
         local_date_default = f"Uberlândia, {now.strftime('%d')} de {MONTH_NAMES.get(now.month)} de {now.year}"
         
-        report_data = getattr(self.object, report_type) or {}
+        # copy: em Subvencao o dado vem da OSC (ver uses_osc_level_reports) e
+        # os defaults abaixo nao devem alterar o objeto carregado.
+        report_data = dict(get_visit_report_data(self.object, report_type))
         report_texts = get_visit_report_texts(self.object)
 
         directorate = self.object.directorate
@@ -1554,7 +1603,7 @@ class VisitReportView(VisitAccessMixin, DetailView):
 
         elif report_type == "parecer_conclusivo":
             if not report_data:
-                rf = self.object.relatorio_final or {}
+                rf = get_visit_report_data(self.object, "relatorio_final")
                 report_data = {
                     "osc_name": rf.get("osc_name") or self.object.osc.name,
                     "cnpj": rf.get("cnpj") or "00.000.000/0000-00",
@@ -1868,6 +1917,12 @@ class VisitReportView(VisitAccessMixin, DetailView):
                     previous = visit.parecer_tecnico if isinstance(visit.parecer_tecnico, dict) else {}
                     previous_stamp = previous.get("finalized_at") if previous.get("status") == "finalized" else None
                     stamp_finalized_at(data, data.get("status") == "finalized", previous_stamp)
+            report_owner = get_report_owner(visit, report_type)
+            if report_owner is not visit:
+                # Subvencao: Relatorio Final/Parecer Conclusivo sao da OSC.
+                setattr(report_owner, report_type, data)
+                report_owner.save(update_fields=[report_type])
+                return JsonResponse({"success": True})
             setattr(visit, report_type, data)
 
             # Bidirectional sync back to visit.atendimento
@@ -1893,8 +1948,19 @@ class VisitReportView(VisitAccessMixin, DetailView):
 
                 # Also sync back to the other report type so there is absolute sync across the 2 forms
                 other_report_type = "relatorio_final" if report_type == "parecer_tecnico" else "parecer_tecnico"
-                other_report = getattr(visit, other_report_type) or {}
-                if isinstance(other_report, dict):
+                # Subvencao: o Relatorio Final e da OSC (compartilhado entre as
+                # visitas) - so recebe o PSE enquanto nao estiver finalizado,
+                # pra um Relatorio de Visita novo nao alterar um final ja fechado.
+                other_owner = get_report_owner(visit, other_report_type)
+                other_report = getattr(other_owner, other_report_type) or {}
+                if other_owner is not visit:
+                    if isinstance(other_report, dict) and other_report and other_report.get("status") != "finalized":
+                        for key in ("item5_enabled", "item5_periodo", "item5_qualitativos", "item5_quantitativos"):
+                            if key in data:
+                                other_report[key] = data[key]
+                        setattr(other_owner, other_report_type, other_report)
+                        other_owner.save(update_fields=[other_report_type])
+                elif isinstance(other_report, dict):
                     if "item5_enabled" in data:
                         other_report["item5_enabled"] = data["item5_enabled"]
                     if "item5_periodo" in data:
@@ -2495,12 +2561,16 @@ class RevertReportView(VisitScopedMixin, View):
         if report_type not in self.ALLOWED:
             return JsonResponse({"success": False, "error": "Tipo inválido"}, status=400)
         visit = self.get_scoped_object()
-        report_data = getattr(visit, report_type) or {}
+        report_owner = get_report_owner(visit, report_type)
+        report_data = getattr(report_owner, report_type) or {}
         if not isinstance(report_data, dict):
             return JsonResponse({"success": False, "error": "Dados inválidos"}, status=400)
         report_data["status"] = "draft"
-        setattr(visit, report_type, report_data)
-        visit.save()
+        setattr(report_owner, report_type, report_data)
+        if report_owner is visit:
+            visit.save()
+        else:
+            report_owner.save(update_fields=[report_type])
         return JsonResponse({"success": True})
 
 

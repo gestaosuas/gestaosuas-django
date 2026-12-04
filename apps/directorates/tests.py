@@ -47,6 +47,15 @@ def _unique_username(prefix="testuser"):
     return f"{prefix}_{uuid.uuid4().hex[:12]}"
 
 
+def set_visit_report(visit, report_type, data):
+    """Grava Relatório Final/Parecer Conclusivo onde ele vive: na OSC em
+    Subvenção (desde 2026-12-04), na própria visita nas demais diretorias."""
+    from apps.directorates.views import get_report_owner
+    owner = get_report_owner(visit, report_type)
+    setattr(owner, report_type, data)
+    owner.save()
+
+
 def make_user(role="user", primary_directorate=None, linked_directorate=None, is_superuser=False):
     """Cria um User + Profile de teste. Nunca reaproveita usuários reais do banco."""
     user = User.objects.create_user(
@@ -1088,7 +1097,7 @@ class ReportRevertButtonTests(DirectoratesTestBase):
     def test_revert_button_shows_only_when_relatorio_final_finalized(self):
         visit = self.make_visit()
         visit.status = "finalized"
-        visit.relatorio_final = {"status": "finalized"}
+        set_visit_report(visit, "relatorio_final", {"status": "finalized"})
         visit.save()
         self._login_admin()
         response = self.client.get(reverse("directorates:report-list", kwargs={"pk": self.directorate.pk}))
@@ -1098,7 +1107,7 @@ class ReportRevertButtonTests(DirectoratesTestBase):
     def test_revert_button_shows_only_when_parecer_conclusivo_finalized(self):
         visit = self.make_visit()
         visit.status = "finalized"
-        visit.parecer_conclusivo = {"status": "finalized"}
+        set_visit_report(visit, "parecer_conclusivo", {"status": "finalized"})
         visit.save()
         self._login_admin()
         response = self.client.get(reverse("directorates:report-list", kwargs={"pk": self.directorate.pk}))
@@ -1117,8 +1126,8 @@ class ReportRevertButtonTests(DirectoratesTestBase):
     def test_revert_buttons_hidden_for_non_admin(self):
         visit = self.make_visit()
         visit.status = "finalized"
-        visit.relatorio_final = {"status": "finalized"}
-        visit.parecer_conclusivo = {"status": "finalized"}
+        set_visit_report(visit, "relatorio_final", {"status": "finalized"})
+        set_visit_report(visit, "parecer_conclusivo", {"status": "finalized"})
         visit.save()
         diretor = make_user(role="diretor", primary_directorate=self.directorate)
         self.client.force_login(diretor)
@@ -1129,30 +1138,32 @@ class ReportRevertButtonTests(DirectoratesTestBase):
     def test_revert_endpoint_sets_only_that_report_back_to_draft(self):
         visit = self.make_visit()
         visit.status = "finalized"
-        visit.relatorio_final = {"status": "finalized", "objetivos": "texto real"}
-        visit.parecer_conclusivo = {"status": "finalized", "conclusao": "outro texto"}
+        set_visit_report(visit, "relatorio_final", {"status": "finalized", "objetivos": "texto real"})
+        set_visit_report(visit, "parecer_conclusivo", {"status": "finalized", "conclusao": "outro texto"})
         visit.save()
         self._login_admin()
         url = reverse("directorates:visit-report-revert", kwargs={"pk": visit.pk, "report_type": "relatorio_final"})
         response = self.client.post(url)
         self.assertEqual(response.status_code, 200)
         self.assertTrue(response.json()["success"])
-        visit.refresh_from_db()
-        self.assertEqual(visit.relatorio_final["status"], "draft")
-        self.assertEqual(visit.relatorio_final["objetivos"], "texto real")
-        self.assertEqual(visit.parecer_conclusivo["status"], "finalized")
+        from apps.directorates.views import get_visit_report_data
+        visit = Visit.objects.select_related("osc", "directorate").get(pk=visit.pk)
+        self.assertEqual(get_visit_report_data(visit, "relatorio_final")["status"], "draft")
+        self.assertEqual(get_visit_report_data(visit, "relatorio_final")["objetivos"], "texto real")
+        self.assertEqual(get_visit_report_data(visit, "parecer_conclusivo")["status"], "finalized")
 
     def test_revert_endpoint_forbidden_for_non_admin(self):
         visit = self.make_visit()
-        visit.relatorio_final = {"status": "finalized"}
+        set_visit_report(visit, "relatorio_final", {"status": "finalized"})
         visit.save()
         diretor = make_user(role="diretor", primary_directorate=self.directorate)
         self.client.force_login(diretor)
         url = reverse("directorates:visit-report-revert", kwargs={"pk": visit.pk, "report_type": "relatorio_final"})
         response = self.client.post(url)
         self.assertEqual(response.status_code, 403)
-        visit.refresh_from_db()
-        self.assertEqual(visit.relatorio_final["status"], "finalized")
+        from apps.directorates.views import get_visit_report_data
+        visit = Visit.objects.select_related("osc", "directorate").get(pk=visit.pk)
+        self.assertEqual(get_visit_report_data(visit, "relatorio_final")["status"], "finalized")
 
 
 class VisitRevertViewTests(DirectoratesTestBase):
@@ -1925,7 +1936,7 @@ class RelatorioFinalItem4EmendasTests(DirectoratesTestBase):
 
     def _make_visit_with_report(self, directorate):
         visit = self.make_visit(directorate=directorate)
-        visit.relatorio_final = {
+        report = {
             "osc_name": visit.osc.name,
             "objetivos": "Texto dos objetivos",
             "metas": "Texto das metas",
@@ -1938,7 +1949,7 @@ class RelatorioFinalItem4EmendasTests(DirectoratesTestBase):
             "homologacao_local_data": "Uberlândia, 18 de agosto de 2026",
             "status": "draft",
         }
-        visit.save()
+        set_visit_report(visit, "relatorio_final", report)
         return visit
 
     def _report_url(self, visit):
@@ -2387,3 +2398,111 @@ class FinalizedDateFooterTests(DirectoratesTestBase):
         html = self.client.get(self._report_url(visit)).content.decode()
         self.assertIn("Meta herdada da OSC", html)
         self.assertEqual(html.count('id="pt-item2-metas-qual"'), 1)
+
+
+class OscLevelFinalReportsTests(DirectoratesTestBase):
+    """2026-12-04 - bug real em produção: em Subvenção o card de "Relatórios
+    e Pareceres" é 1 por OSC (visita finalizada mais recente), mas o Relatório
+    Final/Parecer Conclusivo ficavam salvos por visita - finalizar uma visita
+    nova da OSC "escondia" o relatório feito na anterior. Agora, em Subvenção,
+    os dois são da OSC (Osc.relatorio_final/parecer_conclusivo). Emendas e
+    Fundos continua 1 por visita."""
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        directorates = list(Directorate.objects.order_by("name"))
+        cls.emendas = next((d for d in directorates if is_emendas_directorate(d)), None)
+        cls.subvencao = next(
+            (d for d in directorates if is_subvencao_directorate(d) and not is_emendas_directorate(d)),
+            None,
+        )
+
+    def setUp(self):
+        if not self.emendas or not self.subvencao:
+            self.skipTest("Diretorias 'Emendas e Fundos'/'Subvenção' não encontradas no banco de teste.")
+        self.admin = make_user(role="admin")
+        self.client.force_login(self.admin)
+
+    def _finalized_visit(self, directorate, osc, days_ago):
+        visit = self.make_visit(osc=osc, directorate=directorate)
+        visit.visit_date = date.today() - timedelta(days=days_ago)
+        visit.status = "finalized"
+        visit.save()
+        return visit
+
+    def _report_url(self, visit, report_type):
+        return reverse("directorates:visit-report", kwargs={"pk": visit.pk, "report_type": report_type})
+
+    def _save(self, visit, report_type, data):
+        import json
+        return self.client.post(self._report_url(visit, report_type), {"data": json.dumps(data)})
+
+    def test_subvencao_final_report_survives_newer_visit_of_same_osc(self):
+        osc = self.make_osc(directorate=self.subvencao)
+        older = self._finalized_visit(self.subvencao, osc, days_ago=10)
+        self._save(older, "relatorio_final", {"status": "finalized", "resultados": "Texto da Helen"})
+
+        newer = self._finalized_visit(self.subvencao, osc, days_ago=1)
+
+        osc.refresh_from_db()
+        self.assertEqual(osc.relatorio_final["resultados"], "Texto da Helen")
+        older.refresh_from_db()
+        self.assertFalse(older.relatorio_final)
+
+        html = self.client.get(self._report_url(newer, "relatorio_final")).content.decode()
+        self.assertIn("Texto da Helen", html)
+
+        response = self.client.get(
+            reverse("directorates:report-list", kwargs={"pk": self.subvencao.pk}) + "?bimestre=all"
+        )
+        cards = [v for v in response.context["visits"] if v.osc_id == osc.pk]
+        self.assertEqual([v.pk for v in cards], [newer.pk])
+        self.assertEqual(cards[0].rf_status, "finalized")
+
+    def test_subvencao_parecer_conclusivo_is_per_osc_and_prefills_from_osc_final_report(self):
+        osc = self.make_osc(directorate=self.subvencao)
+        first = self._finalized_visit(self.subvencao, osc, days_ago=5)
+        second = self._finalized_visit(self.subvencao, osc, days_ago=1)
+        self._save(first, "relatorio_final", {"status": "draft", "cnpj": "11.222.333/0001-44"})
+
+        response = self.client.get(self._report_url(second, "parecer_conclusivo"))
+        self.assertEqual(response.context["report_data"]["cnpj"], "11.222.333/0001-44")
+
+        self._save(second, "parecer_conclusivo", {"status": "draft", "conclusao": "Parecer da OSC"})
+        response = self.client.get(self._report_url(first, "parecer_conclusivo"))
+        self.assertEqual(response.context["report_data"]["conclusao"], "Parecer da OSC")
+
+    def test_subvencao_revert_resets_osc_report(self):
+        osc = self.make_osc(directorate=self.subvencao)
+        visit = self._finalized_visit(self.subvencao, osc, days_ago=1)
+        self._save(visit, "relatorio_final", {"status": "finalized", "resultados": "X"})
+
+        url = reverse("directorates:visit-report-revert", kwargs={"pk": visit.pk, "report_type": "relatorio_final"})
+        self.assertEqual(self.client.post(url).status_code, 200)
+        osc.refresh_from_db()
+        self.assertEqual(osc.relatorio_final["status"], "draft")
+        self.assertEqual(osc.relatorio_final["resultados"], "X")
+
+    def test_subvencao_saving_osc_report_never_touches_legacy_visit_data(self):
+        osc = self.make_osc(directorate=self.subvencao)
+        visit = self._finalized_visit(self.subvencao, osc, days_ago=1)
+        visit.relatorio_final = {"status": "finalized", "resultados": "Dado antigo"}
+        visit.save()
+
+        self._save(visit, "relatorio_final", {"status": "draft", "resultados": "Novo"})
+        visit.refresh_from_db()
+        self.assertEqual(visit.relatorio_final, {"status": "finalized", "resultados": "Dado antigo"})
+
+    def test_emendas_keeps_final_report_per_visit(self):
+        osc = self.make_osc(directorate=self.emendas)
+        older = self._finalized_visit(self.emendas, osc, days_ago=10)
+        newer = self._finalized_visit(self.emendas, osc, days_ago=1)
+        self._save(older, "relatorio_final", {"status": "finalized", "resultados": "Só da visita antiga"})
+
+        older.refresh_from_db()
+        osc.refresh_from_db()
+        self.assertEqual(older.relatorio_final["resultados"], "Só da visita antiga")
+        self.assertIsNone(osc.relatorio_final)
+        response = self.client.get(self._report_url(newer, "relatorio_final"))
+        self.assertNotEqual(response.context["report_data"].get("resultados"), "Só da visita antiga")

@@ -396,8 +396,10 @@ class ReportsTabRevertButtonTests(TestCase):
         directorate = make_directorate(name=f"Subvenção Teste {uuid.uuid4().hex[:8]}")
         visit = make_visit(directorate)
         visit.status = "finalized"
-        visit.relatorio_final = {"status": "finalized"}
         visit.save()
+        # Subvenção: Relatório Final é da OSC (2026-12-04).
+        visit.osc.relatorio_final = {"status": "finalized"}
+        visit.osc.save()
         admin, _ = make_user(password=self.password, role="admin")
         self.client.login(username=admin.username, password=self.password)
         response = self.client.get(reverse("monitoramento:home", kwargs={"pk": directorate.pk}) + "?tab=reports")
